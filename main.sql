@@ -1,0 +1,1 @@
+SELECT cyk_parser.cyk('{"a":"hola", "f":{}}');
