@@ -5,33 +5,41 @@ DECLARE
     v_longitud INT;
     v_start_symbol TEXT;
     v_resultado TEXT[];
-    v_j INT; -- Renombramos 'j' a 'v_j' para evitar ambigüedad con la columna
+    v_j INT; 
 BEGIN
     -- 1. LIMPIEZA
     TRUNCATE cyk_parser.matriz_cyk;
     TRUNCATE cyk_parser.cadena_entrada;
 
-    -- 2. TOKENIZACIÓN (Simulación de Lexer)
+    -- 2. TOKENIZACIÓN CONDICIONAL Y PRE-PROCESAMIENTO
     v_token_string := p_string;
-    
-    -- Eliminar espacios
-    v_token_string := REGEXP_REPLACE(v_token_string, '\s+', '', 'g');
-    
-    -- Reemplazar strings ('...' o "...") por 's'
-    v_token_string := REGEXP_REPLACE(v_token_string, '''[^'']*''|"[^"]*"', 's', 'g');
-    
-    -- Reemplazar números por 'n'
-    v_token_string := REGEXP_REPLACE(v_token_string, '[0-9]+', 'n', 'g');
+    v_token_string := REGEXP_REPLACE(v_token_string, '\s+', '', 'g'); -- Eliminar espacios
 
-    -- Calcular longitud
+    -- Identificamos el tipo de gramática por su estructura
+    IF p_string ~* '\{.*:.*\}' THEN
+        -- **CASO 1: GRAMÁTICA JSON** (Espera tokens 's' y 'n')
+        v_token_string := REGEXP_REPLACE(v_token_string, '''[^'']*''|"[^"]*"', 's', 'g');
+        v_token_string := REGEXP_REPLACE(v_token_string, '[0-9]+', 'n', 'g');
+        v_token_string := REGEXP_REPLACE(v_token_string, '[a-zA-Z]+', 's', 'g');
+    
+    ELSIF p_string ~* '[\+\*\(\)]' THEN
+        -- **CASO 2: GRAMÁTICA ARITMÉTICA** (Espera tokens 'D', '+', '*', etc.)
+        -- Sustituimos dígitos por 'D'
+        v_token_string := REGEXP_REPLACE(v_token_string, '[0-9]+', 'D', 'g');
+    
+    ELSE
+        -- CASO 3: Gramáticas Simples (Ej: 'baaba')
+        NULL;
+    END IF;
+
+    -- 3. CARGA FINAL DE TOKENS
     v_longitud := LENGTH(v_token_string);
-
-    -- Insertar en cadena_entrada
+    
     INSERT INTO cyk_parser.cadena_entrada (idx, simbolo)
     SELECT generate_series, substr(v_token_string, generate_series, 1)
     FROM generate_series(1, v_longitud);
 
-    -- 3. OBTENER SÍMBOLO INICIAL
+    -- 4. OBTENER SÍMBOLO INICIAL
     SELECT parte_izq INTO v_start_symbol 
     FROM cyk_parser.GLC_en_FNC WHERE start = TRUE LIMIT 1;
 
@@ -39,17 +47,15 @@ BEGIN
         RAISE EXCEPTION 'No se encontró símbolo inicial (start=true)'; 
     END IF;
 
-    -- 4. EJECUTAR CYK
-    -- Usamos v_j aquí
+    -- 5. EJECUTAR CYK
     FOR v_j IN 1..v_longitud LOOP
-        PERFORM cyk_parser.setear_matriz(v_j::SMALLINT);
+        PERFORM cyk_parser.setear_matriz(v_j::SMALLINT); 
     END LOOP;
 
-    -- 5. VERIFICAR RESULTADO
-    -- Ahora 'j' se refiere solo a la columna de la tabla
+    -- 6. VERIFICAR RESULTADO
     SELECT x INTO v_resultado 
-    FROM cyk_parser.matriz_cyk 
-    WHERE i = 1 AND j = v_longitud;
+    FROM cyk_parser.matriz_cyk AS mc
+    WHERE mc.i = 1 AND mc.j = v_longitud;
 
     IF v_resultado IS NULL THEN RETURN FALSE; END IF;
     
